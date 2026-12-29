@@ -77,6 +77,7 @@ public class OpenSearchService implements ResourceProvider, StoredResourceArns {
     private final RegionResolver regionResolver;
     private final OpenSearchDomainManager domainManager;
     private final OpenSearchConnectionStore connections;
+    private final OpenSearchPackageStore packages;
     private final ScheduledExecutorService poller = Executors.newSingleThreadScheduledExecutor();
     // The account and storage key of each domain a createDomain is creating, from its existence
     // check to its save, so a concurrent create of the same name is refused and starts no container.
@@ -106,8 +107,9 @@ public class OpenSearchService implements ResourceProvider, StoredResourceArns {
     @Inject
     public OpenSearchService(StorageFactory storageFactory, EmulatorConfig config,
                              RegionResolver regionResolver, OpenSearchDomainManager domainManager,
-                             OpenSearchConnectionStore connections) {
+                             OpenSearchConnectionStore connections, OpenSearchPackageStore packages) {
         this.connections = connections;
+        this.packages = packages;
         this.domainStore = storageFactory.create("opensearch", "opensearch-domains.json",
                 new TypeReference<Map<String, Domain>>() {});
         this.config = config;
@@ -117,8 +119,9 @@ public class OpenSearchService implements ResourceProvider, StoredResourceArns {
 
     OpenSearchService(AccountAwareStorageBackend<Domain> domainStore, EmulatorConfig config,
                       RegionResolver regionResolver, OpenSearchDomainManager domainManager,
-                      OpenSearchConnectionStore connections) {
+                      OpenSearchConnectionStore connections, OpenSearchPackageStore packages) {
         this.connections = connections;
+        this.packages = packages;
         this.domainStore = domainStore;
         this.config = config;
         this.regionResolver = regionResolver;
@@ -818,10 +821,12 @@ public class OpenSearchService implements ResourceProvider, StoredResourceArns {
             }
         }
         if (restoring) {
+            packages.releaseDomain(accountId, region, domainName);
             LOG.infov("Deleting OpenSearch domain {0} once its restore is through", domainName);
             return domain;
         }
         if (deletedBefore && !config.services().opensearch().mock()) {
+            packages.releaseDomain(accountId, region, domainName);
             return retryDelete(accountId, key, domain);
         }
         if (!config.services().opensearch().mock()) {
@@ -829,6 +834,7 @@ public class OpenSearchService implements ResourceProvider, StoredResourceArns {
             domainManager.removeDomainStorage(domain);
         }
         domainStore.deleteForAccount(accountId, key);
+        packages.releaseDomain(accountId, region, domainName);
         LOG.infov("Deleted OpenSearch domain: {0}", domainName);
         return domain;
     }
